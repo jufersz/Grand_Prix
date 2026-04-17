@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Porto Ponta da Madeira — Rastreamento Operacional</title>
+ 
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css"/>
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+ 
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+ 
+  :root {
+    --vale-azul:    #003366;
+    --vale-verde:   #00843D;
+    --vale-laranja: #E8732A;
+    --cinza-escuro: #1a1d23;
+    --cinza-card:   #252830;
+    --cinza-borda:  #353845;
+    --texto:        #e8eaf0;
+    --texto-sub:    #8892a4;
+    --verde-ok:     #27ae60;
+    --amarelo:      #f39c12;
+    --vermelho:     #e74c3c;
+    --azul-info:    #2980b9;
+  }
+ 
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--cinza-escuro);
+    color: var(--texto);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+ 
+  /* ── HEADER ── */
+  header {
+    background: linear-gradient(135deg, var(--vale-azul) 0%, #001a3d 100%);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 2px solid var(--vale-verde);
+    flex-shrink: 0;
+    z-index: 1000;
+  }
+ 
+  .logo-area { display: flex; align-items: center; gap: 14px; }
+  .logo-icone {
+    width: 42px; height: 42px;
+    background: var(--vale-verde);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+  }
+  .logo-texto h1 { font-size: 17px; font-weight: 700; color: #fff; }
+  .logo-texto p  { font-size: 11px; color: #a0b4cc; margin-top: 1px; }
+ 
+  .header-stats { display: flex; gap: 20px; }
+  .stat-pill {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 20px;
+    padding: 5px 14px;
+    font-size: 12px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .stat-pill .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot-verde   { background: var(--verde-ok);  box-shadow: 0 0 6px var(--verde-ok); }
+  .dot-amarelo { background: var(--amarelo);   box-shadow: 0 0 6px var(--amarelo); }
+  .dot-azul    { background: var(--azul-info); }
+ 
+  .hora-atual { font-size: 13px; color: #a0b4cc; font-variant-numeric: tabular-nums; }
+ 
+  /* ── LAYOUT ── */
+  .main-layout { display: flex; flex: 1; overflow: hidden; }
+ 
+  /* ── SIDEBAR ── */
+  .sidebar {
+    width: 340px;
+    background: var(--cinza-card);
+    position: relative;   
+    z-index: 1000;        
+    border-right: 1px solid var(--cinza-borda);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+ 
+  .tabs {
+    display: flex;
+    background: var(--cinza-escuro);
+    border-bottom: 1px solid var(--cinza-borda);
+  }
+  .tab-btn {
+    flex: 1; padding: 11px 6px; border: none;
+    background: transparent; color: var(--texto-sub);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    letter-spacing: 0.3px; transition: all 0.2s;
+    border-bottom: 2px solid transparent;
+  }
+  .tab-btn.ativo { color: var(--vale-verde); border-bottom-color: var(--vale-verde); background: rgba(0,132,61,0.06); }
+  .tab-btn:hover:not(.ativo) { color: var(--texto); background: rgba(255,255,255,0.04); }
+ 
+  .tab-content { display: none; flex: 1; overflow-y: auto; padding: 12px; flex-direction: column; gap: 10px; }
+  .tab-content.ativo { display: flex; }
+ 
+  /* ── CARDS DE VEÍCULO ── */
+  .veiculo-card {
+    background: var(--cinza-escuro);
+    border: 1px solid var(--cinza-borda);
+    border-radius: 10px;
+    padding: 12px;
+    padding-bottom: 16px; 
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: visible; 
+    display: flex;
+    flex-direction: column;
+  }
+  .veiculo-card:hover { border-color: var(--vale-verde); transform: translateY(-1px); }
+  .veiculo-card.selecionado { border-color: var(--vale-verde); background: rgba(0,132,61,0.08); }
+ 
+  .veiculo-card::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    border-radius: 10px 0 0 10px;
+  }
+  .status-disponivel::before  { background: var(--verde-ok); }
+  .status-em-missao::before   { background: var(--amarelo); }
+  .status-manutencao::before  { background: var(--vermelho); }
+  .status-chegou::before      { background: var(--azul-info); }
+ 
+  .vcard-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+  .vcard-placa { font-size: 14px; font-weight: 700; color: #fff; letter-spacing: 1px; }
+ 
+  .badge-status { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 20px; letter-spacing: 0.3px; }
+  .badge-disponivel  { background: rgba(39,174,96,0.2);  color: #2ecc71; }
+  .badge-em-missao   { background: rgba(243,156,18,0.2); color: #f39c12; }
+  .badge-chegou      { background: rgba(41,128,185,0.2); color: #3498db; }
+  .badge-manutencao  { background: rgba(231,76,60,0.2);  color: #e74c3c; }
+ 
+  .vcard-info { display: flex; flex-direction: column; gap: 4px; }
+  .vcard-row  { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--texto-sub); }
+  .vcard-row strong { color: var(--texto); }
+ 
+  .vcard-destino {
+    margin-top: 8px; padding: 7px 10px;
+    background: rgba(255,255,255,0.04);
+    border-radius: 6px; font-size: 11px; color: var(--texto-sub);
+  }
+  .vcard-destino span { color: var(--vale-laranja); font-weight: 600; }
+ 
+  .vcard-actions {
+    margin-top: 12px;
+    display: flex;
+    gap: 6px;
+    width: 100%;
+    flex-shrink: 0; /* 🔥 impede de encolher */
+  }
+ 
+  .btn-sm {
+    flex: 1; padding: 8px 4px; border: none; border-radius: 6px;
+    font-size: 11px; font-weight: 700; cursor: pointer; transition: all 0.2s;
+    letter-spacing: 0.3px;
+  }
+ 
+  /* Botão de missão */
+  .btn-missao {
+    background: linear-gradient(135deg, var(--vale-verde), #009944);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(0,132,61,0.4);
+    border: 1px solid rgba(0,200,80,0.3);
+  }
+  .btn-missao:hover {
+    background: linear-gradient(135deg, #009944, #007a33);
+    box-shadow: 0 3px 12px rgba(0,132,61,0.6);
+    transform: translateY(-1px);
+  }
+  .btn-missao:active { transform: translateY(0); }
+ 
+  .btn-disponivel { background: rgba(255,255,255,0.08); color: var(--texto-sub); }
+  .btn-disponivel:hover { background: rgba(255,255,255,0.14); color: var(--texto); }
+  .btn-focus { background: rgba(41,128,185,0.2); color: #3498db; }
+  .btn-focus:hover { background: rgba(41,128,185,0.35); }
+  .btn-disabled { background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.2); cursor: not-allowed; }
+ 
+  /* ── MODAL DE MISSÃO ── */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.70);
+    z-index: 9000;
+    display: none; align-items: center; justify-content: center;
+    backdrop-filter: blur(4px);
+  }
+  .modal-overlay.aberto { display: flex; }
+ 
+  .modal {
+    background: var(--cinza-card);
+    border: 1px solid var(--cinza-borda);
+    border-radius: 16px;
+    padding: 28px;
+    width: 400px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    animation: slideUp 0.25s ease;
+  }
+  @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+ 
+  .modal-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--cinza-borda);
+  }
+  .modal-header .modal-icone {
+    width: 40px; height: 40px;
+    background: rgba(0,132,61,0.15);
+    border: 1px solid rgba(0,132,61,0.3);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+  }
+  .modal-header h3 { font-size: 16px; font-weight: 700; color: #fff; margin: 0; }
+  .modal-header p  { font-size: 12px; color: var(--texto-sub); margin: 2px 0 0; }
+ 
+  .form-group { margin-bottom: 16px; }
+  .form-group label {
+    font-size: 11px; color: var(--texto-sub);
+    display: block; margin-bottom: 6px;
+    font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .form-group select, .form-group input {
+    width: 100%; padding: 10px 12px;
+    background: var(--cinza-escuro); border: 1px solid var(--cinza-borda);
+    border-radius: 8px; color: var(--texto); font-size: 13px;
+    outline: none; transition: border-color 0.2s;
+  }
+  .form-group select:focus, .form-group input:focus { border-color: var(--vale-verde); }
+ 
+  .veiculo-destaque {
+    background: rgba(0,132,61,0.08);
+    border: 1px solid rgba(0,132,61,0.2);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 16px;
+  }
+  .veiculo-destaque .ve-icone { font-size: 24px; }
+  .veiculo-destaque .ve-info { flex: 1; }
+  .veiculo-destaque .ve-placa { font-size: 14px; font-weight: 700; color: #fff; }
+  .veiculo-destaque .ve-sub   { font-size: 11px; color: var(--texto-sub); margin-top: 2px; }
+ 
+  .modal-footer { display: flex; gap: 10px; margin-top: 20px; }
+  .btn-confirmar {
+    flex: 1; padding: 11px;
+    background: linear-gradient(135deg, var(--vale-verde), #009944);
+    color: #fff; border: none; border-radius: 8px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,132,61,0.4);
+    transition: all 0.2s;
+  }
+  .btn-confirmar:hover { background: linear-gradient(135deg, #009944, #007a33); transform: translateY(-1px); }
+  .btn-cancelar {
+    padding: 11px 20px;
+    background: rgba(255,255,255,0.07); color: var(--texto-sub);
+    border: 1px solid var(--cinza-borda); border-radius: 8px;
+    font-size: 14px; cursor: pointer; transition: all 0.2s;
+  }
+  .btn-cancelar:hover { background: rgba(255,255,255,0.12); color: var(--texto); }
+ 
+  /* ── LISTA DE MISSÕES ── */
+  .missao-item {
+    background: var(--cinza-escuro);
+    border: 1px solid var(--cinza-borda);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .missao-header { display: flex; justify-content: space-between; margin-bottom: 5px; }
+  .missao-placa  { font-weight: 700; color: #fff; }
+  .badge-concluida  { background: rgba(39,174,96,0.2);  color: #2ecc71; font-size: 10px; padding: 2px 7px; border-radius: 10px; }
+  .badge-andamento  { background: rgba(243,156,18,0.2); color: #f39c12; font-size: 10px; padding: 2px 7px; border-radius: 10px; }
+  .missao-rota  { color: var(--texto-sub); display: flex; align-items: center; gap: 5px; }
+  .missao-carga { color: var(--texto-sub); margin-top: 4px; }
+ 
+  /* ── MAPA ── */
+  #mapa { flex: 1; z-index: 1; width: 100%; height: 100%; }
+ 
+  /* ── INFO BAR ── */
+  .map-info-bar {
+    position: absolute;
+    bottom: 20px; left: 360px; right: 20px;
+    display: flex; gap: 10px;
+    z-index: 500;
+    pointer-events: auto;  
+  }
+  .info-pill {
+    background: rgba(26,29,35,0.92);
+    border: 1px solid var(--cinza-borda);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 12px;
+    backdrop-filter: blur(8px);
+    display: flex; align-items: center; gap: 8px;
+    pointer-events: all;
+  }
+  .info-pill .valor { font-size: 18px; font-weight: 700; color: #fff; }
+  .info-pill .label { color: var(--texto-sub); font-size: 11px; }
+ 
+  /* ── LEGENDA ── */
+  .mapa-legenda {
+    position: absolute;
+    top: 70px; right: 20px;
+    background: rgba(26,29,35,0.92);
+    border: 1px solid var(--cinza-borda);
+    border-radius: 10px;
+    padding: 12px 14px;
+    z-index: 500;
+    font-size: 12px;
+    min-width: 140px;
+    backdrop-filter: blur(8px);
+  }
+  .mapa-legenda h4 { font-size: 11px; color: var(--texto-sub); margin-bottom: 8px; letter-spacing: 0.5px; text-transform: uppercase; }
+  .legenda-item { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+  .legenda-cor  { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+ 
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--cinza-borda); border-radius: 4px; }
+ 
+  /* ── MARKERS LEAFLET ── */
+  .veiculo-marker {
+    display: flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 2px solid #fff; font-size: 16px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+  .marker-disponivel  { background: var(--verde-ok); }
+  .marker-em-missao   { background: var(--amarelo); }
+  .marker-chegou      { background: var(--azul-info); }
+  .marker-manutencao  { background: var(--vermelho); }
+  .marker-ponto       { background: var(--vale-azul); font-size: 10px; width: 22px; height: 22px; }
+ 
+  /* ── TOAST ── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--vale-verde); color: #fff;
+    padding: 12px 20px; border-radius: 10px;
+    font-size: 13px; font-weight: 600;
+    z-index: 9999; transform: translateY(60px); opacity: 0;
+    transition: all 0.3s ease;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    max-width: 320px;
+  }
+  .toast.visivel { transform: translateY(0); opacity: 1; }
+  .toast.erro { background: var(--vermelho); }
+  .toast.aviso { background: var(--amarelo); color: #1a1d23; }
+</style>
+</head>
+<body>
+ 
+<header>
+  <div class="logo-area">
+    <div class="logo-icone">⚓</div>
+    <div class="logo-texto">
+      <h1>Porto Ponta da Madeira</h1>
+      <p>Sistema de Roteirização Operacional em Tempo Real</p>
+    </div>
+  </div>
+ 
+  <div class="header-stats">
+    <div class="stat-pill">
+      <div class="dot dot-verde"></div>
+      <span id="stat-disponiveis">0</span> disponíveis
+    </div>
+    <div class="stat-pill">
+      <div class="dot dot-amarelo"></div>
+      <span id="stat-em-missao">0</span> em missão
+    </div>
+    <div class="stat-pill">
+      <div class="dot dot-azul"></div>
+      <span id="stat-total">0</span> veículos
+    </div>
+  </div>
+ 
+  <span class="hora-atual" id="relogio">--:--:--</span>
+</header>
+ 
+<div class="main-layout">
+ 
+  <aside class="sidebar">
+    <div class="tabs">
+      <button class="tab-btn ativo" onclick="mudarTab('veiculos')">🚛 Veículos</button>
+      <button class="tab-btn" onclick="mudarTab('missoes')">📋 Missões</button>
+      <button class="tab-btn" onclick="mudarTab('pontos')">📍 Pontos</button>
+    </div>
+    <div class="tab-content ativo" id="tab-veiculos"></div>
+    <div class="tab-content" id="tab-missoes"></div>
+    <div class="tab-content" id="tab-pontos"></div>
+  </aside>
+ 
+  <div style="position: relative; flex: 1;">
+    <div id="mapa"></div>
+ 
+    <div class="mapa-legenda">
+      <h4>Legenda</h4>
+      <div class="legenda-item"><div class="legenda-cor" style="background:var(--verde-ok)"></div> Disponível</div>
+      <div class="legenda-item"><div class="legenda-cor" style="background:var(--amarelo)"></div> Em missão</div>
+      <div class="legenda-item"><div class="legenda-cor" style="background:var(--azul-info)"></div> Chegou</div>
+      <div class="legenda-item"><div class="legenda-cor" style="background:var(--vale-azul)"></div> Ponto fixo</div>
+    </div>
+ 
+    <div class="map-info-bar">
+      <div class="info-pill">
+        <div>
+          <div class="valor" id="info-total">0</div>
+          <div class="label">Total veículos</div>
+        </div>
+      </div>
+      <div class="info-pill">
+        <div>
+          <div class="valor" style="color:var(--amarelo)" id="info-missao">0</div>
+          <div class="label">Em rota agora</div>
+        </div>
+      </div>
+      <div class="info-pill">
+        <div>
+          <div class="valor" style="color:var(--verde-ok)" id="info-disponivel">0</div>
+          <div class="label">Disponíveis</div>
+        </div>
+      </div>
+      <div class="info-pill" style="cursor:pointer" onclick="simular()">
+        <span>▶ 1 Passo na Rota</span>
+      </div>
+      <div class="info-pill" style="cursor:pointer; color:var(--verde-ok)" onclick="autoSimular()">
+        <span id="btn-auto">⏩ Auto-mover: OFF</span>
+      </div>
+    </div>
+  </div>
+ 
+</div>
+ 
+<div class="modal-overlay" id="modal-missao" onclick="fecharModalFora(event)">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-icone">🗺️</div>
+      <div>
+        <h3>Atribuir Nova Missão</h3>
+        <p>Defina destino e carga para o veículo</p>
+      </div>
+    </div>
+ 
+    <div class="veiculo-destaque" id="modal-veiculo-destaque">
+      <div class="ve-icone" id="modal-ve-icone">🚛</div>
+      <div class="ve-info">
+        <div class="ve-placa" id="modal-ve-placa">–</div>
+        <div class="ve-sub"   id="modal-ve-sub">–</div>
+      </div>
+    </div>
+ 
+    <div class="form-group">
+      <label>Destino</label>
+      <select id="modal-destino"></select>
+    </div>
+ 
+    <div class="form-group">
+      <label>Carga / Tipo de Serviço</label>
+      <input type="text" id="modal-carga" placeholder="Ex: Minério de Ferro, 20t">
+    </div>
+ 
+    <div class="modal-footer">
+      <button class="btn-cancelar" onclick="fecharModal()">Cancelar</button>
+      <button class="btn-confirmar" onclick="confirmarMissao()">✅ Confirmar Missão</button>
+    </div>
+  </div>
+</div>
+ 
+<div class="toast" id="toast"></div>
+ 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+
+
+let rotas = {};
+
+
+// ═══════════════════════════════════════════
+// ESTADO GLOBAL
+// ═══════════════════════════════════════════
+const API = 'http://localhost:5000';
+let mapa, marcadores = {}, pontosFixos = [];
+let rotasControle = {};
+let veiculoSelecionadoId = null;
+let autoSimularAtivo = false;
+let autoSimularInterval = null;
+let pontosPorto = [];        
+let todosVeiculos = [];
+let todasMissoes  = [];
+ 
+// ═══════════════════════════════════════════
+// MAPA (Ajustado para focar em terra firme nas ruas de Itaqui/PPM)
+// ═══════════════════════════════════════════
+function initMapa() {
+  mapa = L.map('mapa').setView([-2.5750, -44.3560], 14); // Centro das vias de acesso
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors | Porto PPM',
+    maxZoom: 19,
+  }).addTo(mapa);
+}
+ 
+function criarIcone(status, tipo) {
+  const emojis = {
+    'Caminhão Pesado':    '🚛',
+    'Caminhão Médio':     '🚚',
+    'Pickup Operacional': '🛻',
+    'Van de Equipe':      '🚐',
+  };
+  const cores = {
+    'Disponível': '#27ae60',
+    'Em missão':  '#f39c12',
+    'Chegou':     '#2980b9',
+    'Manutenção': '#e74c3c',
+  };
+  return L.divIcon({
+    html: `<div class="veiculo-marker" style="background:${cores[status]||'#555'}">${emojis[tipo]||'🚗'}</div>`,
+    iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -16], className: '',
+  });
+}
+ 
+function criarIconePonto() {
+  return L.divIcon({
+    html: `<div class="veiculo-marker marker-ponto">📍</div>`,
+    iconSize: [22, 22], iconAnchor: [11, 11], className: '',
+  });
+}
+ 
+// ═══════════════════════════════════════════
+// ATUALIZAR MAPA & GERAR ROTA NAS RUAS
+// ═══════════════════════════════════════════
+function atualizarMapa(veiculos) {
+  veiculos.forEach(v => {
+    const latlng = [v.lat, v.lon];
+
+
+    // 🔹 CRIA / ATUALIZA MARCADOR
+    if (!marcadores[v.id]) {
+      const marker = L.marker(latlng, {
+        icon: criarIcone(v.status, v.tipo)
+      }).addTo(mapa);
+
+
+      marcadores[v.id] = marker;
+    } else {
+      marcadores[v.id].setLatLng(latlng);
+      marcadores[v.id].setIcon(criarIcone(v.status, v.tipo));
+    }
+
+
+    // 🔹 POPUP (opcional mas bom manter)
+    let botoesAcao = '';
+
+if (v.status === 'Disponível') {
+  botoesAcao = `
+    <button onclick="abrirModal(${v.id})"
+      style="margin-top:6px;padding:6px 10px;border:none;border-radius:6px;
+      background:#00843D;color:white;font-weight:bold;cursor:pointer;">
+      🗺️ Atribuir Missão
+    </button>
+  `;
+} else if (v.status === 'Em missão' || v.status === 'Chegou') {
+  botoesAcao = `
+    <button onclick="marcarDisponivel(${v.id})"
+      style="margin-top:6px;padding:6px 10px;border:none;border-radius:6px;
+      background:#e74c3c;color:white;font-weight:bold;cursor:pointer;">
+      ✅ Marcar Disponível
+    </button>
+  `;
+}
+
+marcadores[v.id].bindPopup(`
+  <div style="font-size:13px">
+    <b>${v.placa}</b><br>
+    ${v.motorista}<br>
+    <b>Status:</b> ${v.status}<br>
+    ${v.destino_nome ? `<b>Destino:</b> ${v.destino_nome}<br>` : ''}
+    ${botoesAcao}
+  </div>
+`);
+
+
+    // 🔥 ROTA SIMPLES (LINHA PONTILHADA)
+    if (v.status === 'Em missão' && v.destino_lat && v.destino_lon) {
+
+
+      // remove rota antiga só daquele veículo
+      if (rotas[v.id]) {
+        mapa.removeLayer(rotas[v.id]);
+      }
+
+
+      // cria nova linha
+      rotas[v.id] = L.polyline(
+        [
+          [v.lat, v.lon],
+          [v.destino_lat, v.destino_lon]
+        ],
+        {
+          color: '#f39c12',
+          weight: 3,
+          dashArray: '8 6',
+          opacity: 0.9
+        }
+      ).addTo(mapa);
+
+
+    } else {
+      // remove rota se não estiver em missão
+      if (rotas[v.id]) {
+        mapa.removeLayer(rotas[v.id]);
+        delete rotas[v.id];
+      }
+    }
+  });
+}
+// ═══════════════════════════════════════════
+// CARREGAR DADOS COM COORDENADAS REAIS NA TERRA
+// ═══════════════════════════════════════════
+async function carregarTudo() {
+  try {
+    const [resV, resM, resP] = await Promise.all([
+      fetch(`${API}/veiculos`),
+      fetch(`${API}/missoes`),
+      fetch(`${API}/pontos`),
+    ]);
+    todosVeiculos = await resV.json();
+    todasMissoes  = await resM.json();
+    pontosPorto   = await resP.json();
+ 
+    atualizarStats(todosVeiculos);
+    atualizarMapa(todosVeiculos);
+    renderSidebar(todosVeiculos, todasMissoes, pontosPorto);
+    colocarPontosFixos(pontosPorto);
+    popularSelectDestino();
+  } catch(e) {
+    carregarDemo();
+  }
+}
+ 
+
+
+function carregarDemo() {
+  // Coordenadas corrigidas: pontos exatos nas vias de acesso ao porto
+  pontosPorto = [
+    {nome:'Portaria Píer 4',      lat:-2.559985, lon:-44.364663},
+    {nome:'Rotatória Interna',    lat:-2.555485, lon:-44.356932},
+    {nome:'Administração e Pátio',lat:-2.559000, lon:-44.361588},
+    {nome:'Portaria Píer 1',      lat:-2.565421, lon:-44.376530},
+    {nome:'Portaria Píer 3',      lat:-2.564494, lon:-44.376441},
+  ];
+
+
+  todosVeiculos = [
+    {id:1,placa:'VLC-0001',tipo:'Caminhão Pesado',   motorista:'João Silva',   status:'Disponível', carga:'', lat:-2.562619,lon:-44.369785,destino_nome:'', destino_lat:null,destino_lon:null,direcao:''},
+    {id:2,placa:'VLC-0002',tipo:'Caminhão Médio',    motorista:'Carlos Souza', status:'Disponível', carga:'', lat:-2.554381,lon:-44.356726,destino_nome:'', destino_lat:null,destino_lon:null,direcao:''},
+    {id:3,placa:'VLC-0003',tipo:'Pickup Operacional',motorista:'Ana Santos',   status:'Disponível', carga:'', lat:-2.558472,lon:-44.360694,destino_nome:'', destino_lat:null,destino_lon:null,direcao:''},
+    {id:4,placa:'VLC-0004',tipo:'Caminhão Pesado',   motorista:'Pedro Lima',   status:'Disponível', carga:'', lat:-2.559828,lon:-44.360807,destino_nome:'', destino_lat:null,destino_lon:null,direcao:''},
+    {id:5,placa:'VLC-0005',tipo:'Van de Equipe',     motorista:'Marcos Reis',  status:'Disponível', carga:'', lat:-2.564033,lon:-44.372506,destino_nome:'', destino_lat:null,destino_lon:null,direcao:''},
+  ];
+  todasMissoes = [];
+ 
+  atualizarStats(todosVeiculos);
+  atualizarMapa(todosVeiculos);
+  renderSidebar(todosVeiculos, todasMissoes, pontosPorto);
+  colocarPontosFixos(pontosPorto);
+  popularSelectDestino();
+  mostrarToast('Caminhões reposicionados na terra firme!', 'aviso');
+}
+ 
+function atualizarStats(veiculos) {
+  const disp  = veiculos.filter(v => v.status === 'Disponível').length;
+  const emMis = veiculos.filter(v => v.status === 'Em missão').length;
+  document.getElementById('stat-disponiveis').textContent = disp;
+  document.getElementById('stat-em-missao').textContent   = emMis;
+  document.getElementById('stat-total').textContent       = veiculos.length;
+  document.getElementById('info-total').textContent       = veiculos.length;
+  document.getElementById('info-missao').textContent      = emMis;
+  document.getElementById('info-disponivel').textContent  = disp;
+}
+ 
+function colocarPontosFixos(pontos) {
+  pontosFixos.forEach(m => mapa.removeLayer(m));
+  pontosFixos = [];
+  pontos.forEach(p => {
+    const m = L.marker([p.lat, p.lon], { icon: criarIconePonto() })
+      .addTo(mapa)
+      .bindTooltip(p.nome, { permanent: false, direction: 'top' });
+    pontosFixos.push(m);
+  });
+}
+ 
+// ═══════════════════════════════════════════
+// SIDEBAR
+// ═══════════════════════════════════════════
+function renderSidebar(veiculos, missoes, pontos) {
+  renderVeiculos(veiculos);
+  renderMissoes(missoes);
+  renderPontos(pontos);
+}
+ 
+function statusClass(s) {
+  return s === 'Em missão' ? 'em-missao'
+       : s === 'Chegou'    ? 'chegou'
+       : s === 'Manutenção'? 'manutencao'
+       : 'disponivel';
+}
+ 
+function emojiTipo(tipo) {
+  const m = {'Caminhão Pesado':'🚛','Caminhão Médio':'🚚','Pickup Operacional':'🛻','Van de Equipe':'🚐'};
+  return m[tipo] || '🚗';
+}
+ 
+function renderVeiculos(veiculos) {
+  const c = document.getElementById('tab-veiculos');
+  c.innerHTML = veiculos.map(v => {
+    const cls = statusClass(v.status);
+    const sel = v.id === veiculoSelecionadoId ? 'selecionado' : '';
+    const cargaInfo   = v.carga       ? `<div class="vcard-row">📦 <strong>${v.carga}</strong></div>` : '';
+    const destinoInfo = v.destino_nome? `<div class="vcard-destino">📍 Destino: <span>${v.destino_nome}</span></div>` : '';
+ 
+    let btnAcao;
+    if (v.status === 'Disponível') {
+      btnAcao = `
+        <button class="btn-sm btn-missao"
+          onclick="event.stopPropagation(); abrirModal(${v.id})"
+          title="Atribuir missão para este veículo">
+          🗺️ Atribuir Missão
+        </button>`;
+    } else if (v.status === 'Em missão' || v.status === 'Chegou') {
+      btnAcao = `
+        <button class="btn-sm btn-disponivel"
+          onclick="event.stopPropagation(); marcarDisponivel(${v.id})"
+          title="Marcar veículo como disponível">
+          ✅ Marcar Disponível
+        </button>`;
+    } else {
+      btnAcao = `
+        <button class="btn-sm btn-disabled" disabled>
+          🔧 Manutenção
+        </button>`;
+    }
+ 
+    return `
+      <div class="veiculo-card status-${cls} ${sel}" onclick="focarVeiculo(${v.id})">
+        <div class="vcard-top">
+          <span class="vcard-placa">${emojiTipo(v.tipo)} ${v.placa}</span>
+          <span class="badge-status badge-${cls}">${v.status}</span>
+        </div>
+        <div class="vcard-info">
+          <div class="vcard-row">🚗 <strong>${v.tipo}</strong></div>
+          <div class="vcard-row">👤 ${v.motorista}</div>
+          ${cargaInfo}
+        </div>
+        ${destinoInfo}
+        <div class="vcard-actions">
+          ${btnAcao}
+          <button class="btn-sm btn-focus"
+            onclick="event.stopPropagation(); focarVeiculo(${v.id})"
+            title="Centralizar no mapa">
+            🎯 Ver no mapa
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+ 
+function renderMissoes(missoes) {
+  const c = document.getElementById('tab-missoes');
+  if (!missoes.length) {
+    c.innerHTML = '<p style="color:var(--texto-sub);text-align:center;padding:20px;font-size:13px">Nenhuma missão registrada.</p>';
+    return;
+  }
+  c.innerHTML = missoes.slice(0, 20).map(m => `
+    <div class="missao-item">
+      <div class="missao-header">
+        <span class="missao-placa">${m.placa || '–'}</span>
+        <span class="${m.status === 'Concluída' ? 'badge-concluida' : 'badge-andamento'}">${m.status}</span>
+      </div>
+      <div class="missao-rota">🔵 ${m.origem_nome} → 🔴 ${m.destino_nome}</div>
+      ${m.carga ? `<div class="missao-carga">📦 ${m.carga}</div>` : ''}
+    </div>
+  `).join('');
+}
+ 
+function renderPontos(pontos) {
+  const c = document.getElementById('tab-pontos');
+  c.innerHTML = pontos.map(p => `
+    <div class="missao-item" style="cursor:pointer" onclick="mapa.setView([${p.lat},${p.lon}],17)">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:13px">${p.nome}</strong>
+        <span style="color:var(--texto-sub);font-size:11px">📍</span>
+      </div>
+      <div style="font-size:11px;color:var(--texto-sub);margin-top:4px">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</div>
+    </div>
+  `).join('');
+}
+ 
+function popularSelectDestino() {
+  const sel = document.getElementById('modal-destino');
+  sel.innerHTML = pontosPorto.map(p => `<option value="${p.nome}">${p.nome}</option>`).join('');
+}
+ 
+// ═══════════════════════════════════════════
+// AÇÕES DE VEÍCULO
+// ═══════════════════════════════════════════
+function focarVeiculo(id) {
+  veiculoSelecionadoId = id;
+  const v = todosVeiculos.find(x => x.id === id);
+  if (v && marcadores[id]) {
+    mapa.setView([v.lat, v.lon], 16);
+    marcadores[id].openPopup();
+  }
+  renderVeiculos(todosVeiculos);
+}
+ 
+// ═══════════════════════════════════════════
+// MODAL DE MISSÃO
+// ═══════════════════════════════════════════
+function abrirModal(id) {
+  const v = todosVeiculos.find(x => x.id === id);
+ 
+  if (!v) return;
+  if (v.status !== 'Disponível') {
+    mostrarToast('⚠️ Veículo não está disponível para missão', 'aviso');
+    return;
+  }
+ 
+  veiculoSelecionadoId = id;
+ 
+  document.getElementById('modal-ve-icone').textContent = emojiTipo(v.tipo);
+  document.getElementById('modal-ve-placa').textContent = v.placa;
+  document.getElementById('modal-ve-sub').textContent   = `${v.motorista} · ${v.tipo}`;
+ 
+  document.getElementById('modal-carga').value = '';
+  document.getElementById('modal-destino').selectedIndex = 0;
+ 
+  document.getElementById('modal-missao').classList.add('aberto');
+  document.getElementById('modal-carga').focus();
+}
+ 
+function fecharModal() {
+  document.getElementById('modal-missao').classList.remove('aberto');
+}
+ 
+function fecharModalFora(event) {
+  if (event.target.id === 'modal-missao') fecharModal();
+}
+
+
+
+
+// ═══════════════════════════════════════════
+// ATRIBUIÇÃO E STATUS DAS MISSÕES
+// ═══════════════════════════════════════════
+function confirmarMissao() {
+  const v = todosVeiculos.find(x => x.id === veiculoSelecionadoId);
+  if (!v) return;
+
+
+
+
+  const nomeDestino = document.getElementById('modal-destino').value;
+  const carga = document.getElementById('modal-carga').value || 'Deslocamento vazio';
+  const destino = pontosPorto.find(p => p.nome === nomeDestino);
+
+
+
+
+  if (!destino) return;
+
+
+
+
+  v.status = 'Em missão';
+  v.destino_nome = destino.nome;
+  v.destino_lat = destino.lat;
+  v.destino_lon = destino.lon;
+  v.carga = carga;
+  v.direcao = 'Calculando rota...';
+  v.rotaReal = null; // Reseta rota antiga se houver
+
+
+
+
+  todasMissoes.unshift({
+    placa: v.placa,
+    status: 'Em andamento',
+    origem_nome: 'Posição Atual',
+    destino_nome: destino.nome,
+    carga: carga
+  });
+
+
+
+
+  fecharModal();
+  mostrarToast(`Calculando rota de GPS para ${destino.nome}...`, 'aviso');
+ 
+  atualizarStats(todosVeiculos);
+  atualizarMapa(todosVeiculos);
+  renderSidebar(todosVeiculos, todasMissoes, pontosPorto);
+}
+
+
+
+
+function marcarDisponivel(id) {
+  const v = todosVeiculos.find(x => x.id === id);
+  if (v) {
+    v.status = 'Disponível';
+    v.destino_nome = '';
+    v.carga = '';
+    v.direcao = '';
+    v.rotaReal = null; // Remove os dados de rua do veículo
+
+
+
+
+    const missao = todasMissoes.find(m => m.placa === v.placa && m.status === 'Em andamento');
+    if (missao) missao.status = 'Concluída';
+
+
+
+
+    mostrarToast(`Veículo ${v.placa} liberado.`, 'aviso');
+    fecharPopups();
+    atualizarStats(todosVeiculos);
+    atualizarMapa(todosVeiculos);
+    renderSidebar(todosVeiculos, todasMissoes, pontosPorto);
+  }
+}
+
+
+
+
+function mudarTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('ativo'));
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('ativo'));
+  event.target.classList.add('ativo');
+  document.getElementById(`tab-${tab}`).classList.add('ativo');
+}
+
+
+
+
+function mostrarToast(msg, tipo = 'aviso') {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.className = `toast visivel ${tipo}`;
+  setTimeout(() => toast.classList.remove('visivel'), 3000);
+}
+
+
+
+
+// ═══════════════════════════════════════════
+// SIMULAÇÃO INTELIGENTE DE MOVIMENTO (VIA RUA)
+// ═══════════════════════════════════════════
+
+
+function moverParaDestino(v) {
+  if (v.status !== 'Em missão') return;
+
+
+  const dlat = v.destino_lat - v.lat;
+  const dlon = v.destino_lon - v.lon;
+  const dist = Math.sqrt(dlat*dlat + dlon*dlon);
+
+
+  if (dist < 0.0001) {
+    v.lat = v.destino_lat;
+    v.lon = v.destino_lon;
+    v.status = 'Chegou';
+    v.direcao = 'Chegou';
+    mostrarToast(`📍 ${v.placa} chegou!`);
+    return;
+  }
+
+
+  const velocidade = 0.00015; // 🔥 MAIS SUAVE
+  const ratio = velocidade / dist;
+
+
+  v.lat += dlat * ratio;
+  v.lon += dlon * ratio;
+}
+
+
+function simular() {
+  todosVeiculos.forEach(moverParaDestino);
+  atualizarStats(todosVeiculos);
+  atualizarMapa(todosVeiculos);
+  renderSidebar(todosVeiculos, todasMissoes, pontosPorto);
+}
+
+
+function autoSimular() {
+  autoSimularAtivo = !autoSimularAtivo;
+  const btn = document.getElementById('btn-auto');
+
+
+  if (autoSimularAtivo) {
+    btn.textContent = '⏸ Auto-mover: ON';
+    autoSimularInterval = setInterval(simular, 1000);
+  } else {
+    btn.textContent = '⏩ Auto-mover: OFF';
+    clearInterval(autoSimularInterval);
+  }
+}
+
+
+setInterval(() => {
+  const agora = new Date();
+  document.getElementById('relogio').textContent = agora.toLocaleTimeString('pt-BR');
+}, 1000);
+
+
+
+
+window.onload = () => {
+  initMapa();
+  carregarTudo();
+};
+
+
+
+
+
+
+// Linha de rota (origem → destino)
+if (v.status === 'Em missão' && v.destino_lat && v.destino_lon) {
+  if (rotas[v.id]) mapa.removeLayer(rotas[v.id]);
+  rotas[v.id] = L.polyline(
+    [[v.lat, v.lon], [v.destino_lat, v.destino_lon]],
+    { color: '#f39c12', weight: 2, dashArray: '6 4', opacity: 0.7 }
+  ).addTo(mapa);
+} else {
+  if (rotas[v.id]) { mapa.removeLayer(rotas[v.id]); delete rotas[v.id]; }
+}
+
+
+function desenharRotas(veiculos) {
+
+
+  // limpa rotas antigas
+  Object.values(rotas).forEach(r => mapa.removeLayer(r));
+  rotas = {};
+
+
+  veiculos.forEach(v => {
+
+
+    // 🔥 VALIDAÇÃO FORTE (ESSA É A DIFERENÇA)
+    if (
+      v &&
+      v.status &&
+      v.status.toLowerCase().includes('miss') &&
+      v.lat != null &&
+      v.lon != null &&
+      v.destino_lat != null &&
+      v.destino_lon != null
+    ) {
+
+
+      const lat1 = Number(v.lat);
+      const lon1 = Number(v.lon);
+      const lat2 = Number(v.destino_lat);
+      const lon2 = Number(v.destino_lon);
+
+
+      // 🔥 evita NaN (isso quebrava tudo)
+      if (
+        isNaN(lat1) || isNaN(lon1) ||
+        isNaN(lat2) || isNaN(lon2)
+      ) return;
+
+
+      const linha = L.polyline(
+        [
+          [lat1, lon1],
+          [lat2, lon2]
+        ],
+        {
+          color: '#f39c12',
+          weight: 4,
+          dashArray: '10 6',
+          opacity: 0.9
+        }
+      ).addTo(mapa);
+
+
+      rotas[v.id] = linha;
+    }
+
+
+  });
+}
+
+</script>
+</body>
+</html>
